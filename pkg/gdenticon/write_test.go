@@ -5,9 +5,16 @@ import (
 	"errors"
 	"image"
 	"image/color"
+	"image/gif"
+	"image/jpeg"
+	"image/png"
 	"io"
+	"strconv"
 	"strings"
 	"testing"
+
+	"golang.org/x/image/bmp"
+	"golang.org/x/image/tiff"
 )
 
 func testIcon(format Format) Icon {
@@ -100,4 +107,388 @@ func TestWritePropagatesWriterError(t *testing.T) {
 	if err := Write(failingWriter{}, testIcon(FormatSVG), WriteOptions{Size: 10}); err == nil {
 		t.Fatal("Write returned nil for a failing writer")
 	}
+}
+
+func TestWriteGIFPreservesTwoColourIndexes(t *testing.T) {
+	icon := Icon{
+		GridSize: 3,
+		Filled: []bool{
+			true, false, true,
+			false, true, false,
+			true, false, false,
+		},
+		Background: color.NRGBA{R: 0x12, G: 0x34, B: 0x56, A: 0xff},
+		Foreground: color.NRGBA{R: 0xde, G: 0xad, B: 0xbe, A: 0xff},
+		Format:     FormatGIF,
+	}
+	const size = 11
+
+	var output bytes.Buffer
+	if err := Write(&output, icon, WriteOptions{Size: size}); err != nil {
+		t.Fatal(err)
+	}
+	decodedImage, err := gif.Decode(bytes.NewReader(output.Bytes()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	decoded, ok := decodedImage.(*image.Paletted)
+	if !ok {
+		t.Fatalf("decoded GIF type is %T, want *image.Paletted", decodedImage)
+	}
+	if len(decoded.Palette) != 2 {
+		t.Fatalf("GIF palette has %d colours, want 2", len(decoded.Palette))
+	}
+
+	want := rasterPaletted(icon, size)
+	for y := range size {
+		for x := range size {
+			if gotIndex, wantIndex := decoded.ColorIndexAt(x, y), want.ColorIndexAt(x, y); gotIndex != wantIndex {
+				t.Fatalf("GIF index at (%d,%d) = %d, want %d", x, y, gotIndex, wantIndex)
+			}
+		}
+	}
+	for i, wantColour := range want.Palette {
+		got := color.NRGBAModel.Convert(decoded.Palette[i]).(color.NRGBA)
+		want := color.NRGBAModel.Convert(wantColour).(color.NRGBA)
+		if got != want {
+			t.Fatalf("GIF palette colour %d = %v, want %v", i, got, want)
+		}
+	}
+}
+
+func TestWriteGIFTransparency(t *testing.T) {
+	icon := Icon{
+		GridSize:   1,
+		Filled:     []bool{true},
+		Background: color.NRGBA{R: 0x12, G: 0x34, B: 0x56, A: 0x00},
+		Foreground: color.NRGBA{R: 0xde, G: 0xad, B: 0xbe, A: 0x80},
+		Format:     FormatGIF,
+	}
+
+	var output bytes.Buffer
+	if err := Write(&output, icon, WriteOptions{Size: 3}); err != nil {
+		t.Fatal(err)
+	}
+	decodedImage, err := gif.Decode(bytes.NewReader(output.Bytes()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	decoded, ok := decodedImage.(*image.Paletted)
+	if !ok {
+		t.Fatalf("decoded GIF type is %T, want *image.Paletted", decodedImage)
+	}
+	_, _, _, backgroundAlpha := decoded.Palette[0].RGBA()
+	if backgroundAlpha != 0 {
+		t.Fatalf("GIF background alpha = %d, want 0", backgroundAlpha)
+	}
+	_, _, _, foregroundAlpha := decoded.Palette[1].RGBA()
+	if foregroundAlpha != 0xffff {
+		t.Fatalf("partially transparent GIF foreground alpha = %d, want opaque", foregroundAlpha)
+	}
+}
+
+func TestWriteJPEGMatchesNRGBAReference(t *testing.T) {
+	icon := Icon{
+		GridSize: 3,
+		Filled: []bool{
+			true, false, true,
+			false, true, false,
+			true, false, false,
+		},
+		Background: color.NRGBA{R: 0x12, G: 0x34, B: 0x56, A: 0xff},
+		Foreground: color.NRGBA{R: 0xde, G: 0xad, B: 0xbe, A: 0xff},
+		Format:     FormatJPEG,
+	}
+	const (
+		size    = 19
+		quality = 90
+	)
+
+	var got bytes.Buffer
+	if err := Write(&got, icon, WriteOptions{Size: size, JPEGQuality: quality}); err != nil {
+		t.Fatal(err)
+	}
+
+	var want bytes.Buffer
+	if err := jpeg.Encode(&want, rasterNRGBA(icon, size), &jpeg.Options{Quality: quality}); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got.Bytes(), want.Bytes()) {
+		t.Fatal("RGBA JPEG differs from the previous NRGBA path for opaque colours")
+	}
+}
+
+func TestWriteJPEGPreservesPremultipliedAlphaSemantics(t *testing.T) {
+	icon := Icon{
+		GridSize:   2,
+		Filled:     []bool{true, false, false, true},
+		Background: color.NRGBA{R: 0x20, G: 0x80, B: 0xe0, A: 0x40},
+		Foreground: color.NRGBA{R: 0xe0, G: 0x80, B: 0x20, A: 0x80},
+		Format:     FormatJPEG,
+	}
+	const (
+		size    = 17
+		quality = 100
+	)
+
+	var gotOutput bytes.Buffer
+	if err := Write(&gotOutput, icon, WriteOptions{Size: size, JPEGQuality: quality}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := jpeg.Decode(bytes.NewReader(gotOutput.Bytes()))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var wantOutput bytes.Buffer
+	if err := jpeg.Encode(&wantOutput, rasterNRGBA(icon, size), &jpeg.Options{Quality: quality}); err != nil {
+		t.Fatal(err)
+	}
+	want, err := jpeg.Decode(bytes.NewReader(wantOutput.Bytes()))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for y := range size {
+		for x := range size {
+			gotColour := color.NRGBAModel.Convert(got.At(x, y)).(color.NRGBA)
+			wantColour := color.NRGBAModel.Convert(want.At(x, y)).(color.NRGBA)
+			if channelDelta(gotColour.R, wantColour.R) > 1 ||
+				channelDelta(gotColour.G, wantColour.G) > 1 ||
+				channelDelta(gotColour.B, wantColour.B) > 1 {
+				t.Fatalf("JPEG pixel (%d,%d) = %v, want approximately %v", x, y, gotColour, wantColour)
+			}
+		}
+	}
+}
+
+func TestWriteJPEGQualityBoundsSucceed(t *testing.T) {
+	for _, quality := range []int{1, 90, 100} {
+		t.Run(strconv.Itoa(quality), func(t *testing.T) {
+			var output bytes.Buffer
+			if err := Write(&output, testIcon(FormatJPEG), WriteOptions{Size: 17, JPEGQuality: quality}); err != nil {
+				t.Fatal(err)
+			}
+			decoded, err := jpeg.Decode(bytes.NewReader(output.Bytes()))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if decoded.Bounds() != image.Rect(0, 0, 17, 17) {
+				t.Fatalf("JPEG bounds = %v", decoded.Bounds())
+			}
+		})
+	}
+}
+
+func channelDelta(a, b uint8) uint8 {
+	if a > b {
+		return a - b
+	}
+	return b - a
+}
+
+func TestWriteBMPUsesPaletteForOpaqueColours(t *testing.T) {
+	icon := Icon{
+		GridSize: 3,
+		Filled: []bool{
+			true, false, true,
+			false, true, false,
+			true, false, false,
+		},
+		Background: color.NRGBA{R: 0x12, G: 0x34, B: 0x56, A: 0xff},
+		Foreground: color.NRGBA{R: 0xde, G: 0xad, B: 0xbe, A: 0xff},
+		Format:     FormatBMP,
+	}
+	const size = 11
+
+	var output bytes.Buffer
+	if err := Write(&output, icon, WriteOptions{Size: size}); err != nil {
+		t.Fatal(err)
+	}
+	decodedImage, _, err := image.Decode(bytes.NewReader(output.Bytes()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	decoded, ok := decodedImage.(*image.Paletted)
+	if !ok {
+		t.Fatalf("decoded opaque BMP type is %T, want *image.Paletted", decodedImage)
+	}
+
+	want := rasterPaletted(icon, size)
+	for y := range size {
+		for x := range size {
+			if gotIndex, wantIndex := decoded.ColorIndexAt(x, y), want.ColorIndexAt(x, y); gotIndex != wantIndex {
+				t.Fatalf("BMP index at (%d,%d) = %d, want %d", x, y, gotIndex, wantIndex)
+			}
+		}
+	}
+	for i, wantColour := range want.Palette {
+		got := color.NRGBAModel.Convert(decoded.Palette[i]).(color.NRGBA)
+		want := color.NRGBAModel.Convert(wantColour).(color.NRGBA)
+		if got != want {
+			t.Fatalf("BMP palette colour %d = %v, want %v", i, got, want)
+		}
+	}
+}
+
+func TestWriteBMPMatchesNRGBAReferenceWhenColoursHaveAlpha(t *testing.T) {
+	icon := Icon{
+		GridSize:   2,
+		Filled:     []bool{true, false, false, true},
+		Background: color.NRGBA{R: 0x12, G: 0x34, B: 0x56, A: 0x40},
+		Foreground: color.NRGBA{R: 0xde, G: 0xad, B: 0xbe, A: 0x80},
+		Format:     FormatBMP,
+	}
+	const size = 7
+
+	var output bytes.Buffer
+	if err := Write(&output, icon, WriteOptions{Size: size}); err != nil {
+		t.Fatal(err)
+	}
+
+	var want bytes.Buffer
+	if err := bmp.Encode(&want, rasterNRGBA(icon, size)); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(output.Bytes(), want.Bytes()) {
+		t.Fatal("BMP with alpha differs from the previous NRGBA path")
+	}
+}
+
+func TestWriteTIFFUsesPaletteForOpaqueColours(t *testing.T) {
+	icon := Icon{
+		GridSize: 3,
+		Filled: []bool{
+			true, false, true,
+			false, true, false,
+			true, false, false,
+		},
+		Background: color.NRGBA{R: 0x12, G: 0x34, B: 0x56, A: 0xff},
+		Foreground: color.NRGBA{R: 0xde, G: 0xad, B: 0xbe, A: 0xff},
+		Format:     FormatTIFF,
+	}
+	const size = 11
+
+	var output bytes.Buffer
+	if err := Write(&output, icon, WriteOptions{Size: size}); err != nil {
+		t.Fatal(err)
+	}
+	decodedImage, _, err := image.Decode(bytes.NewReader(output.Bytes()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	decoded, ok := decodedImage.(*image.Paletted)
+	if !ok {
+		t.Fatalf("decoded opaque TIFF type is %T, want *image.Paletted", decodedImage)
+	}
+
+	want := rasterPaletted(icon, size)
+	for y := range size {
+		for x := range size {
+			if gotIndex, wantIndex := decoded.ColorIndexAt(x, y), want.ColorIndexAt(x, y); gotIndex != wantIndex {
+				t.Fatalf("TIFF index at (%d,%d) = %d, want %d", x, y, gotIndex, wantIndex)
+			}
+		}
+	}
+	for i, wantColour := range want.Palette {
+		got := color.NRGBAModel.Convert(decoded.Palette[i]).(color.NRGBA)
+		want := color.NRGBAModel.Convert(wantColour).(color.NRGBA)
+		if got != want {
+			t.Fatalf("TIFF palette colour %d = %v, want %v", i, got, want)
+		}
+	}
+}
+
+func TestWriteTIFFPreservesAlphaWithNRGBA(t *testing.T) {
+	icon := Icon{
+		GridSize:   2,
+		Filled:     []bool{true, false, false, true},
+		Background: color.NRGBA{R: 0x12, G: 0x34, B: 0x56, A: 0x40},
+		Foreground: color.NRGBA{R: 0xde, G: 0xad, B: 0xbe, A: 0x80},
+		Format:     FormatTIFF,
+	}
+	const size = 7
+
+	var output bytes.Buffer
+	if err := Write(&output, icon, WriteOptions{Size: size}); err != nil {
+		t.Fatal(err)
+	}
+
+	var wantOutput bytes.Buffer
+	if err := tiff.Encode(&wantOutput, rasterNRGBA(icon, size), nil); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(output.Bytes(), wantOutput.Bytes()) {
+		t.Fatal("TIFF with alpha differs from the previous NRGBA path")
+	}
+
+	decoded, _, err := image.Decode(bytes.NewReader(output.Bytes()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := rasterNRGBA(icon, size)
+	for y := range size {
+		for x := range size {
+			point := image.Pt(x, y)
+			if gotColour, wantColour := nrgbaAt(decoded, point), nrgbaAt(want, point); gotColour != wantColour {
+				t.Fatalf("TIFF pixel (%d,%d) = %v, want %v", x, y, gotColour, wantColour)
+			}
+		}
+	}
+}
+
+func TestPNGPalettedMatchesNRGBA(t *testing.T) {
+	tests := []struct {
+		name       string
+		background color.Color
+		foreground color.Color
+	}{
+		{"opaque", color.NRGBA{R: 0x12, G: 0x34, B: 0x56, A: 0xff}, color.NRGBA{R: 0xde, G: 0xad, B: 0xbe, A: 0xff}},
+		{"transparent background", color.NRGBA{R: 0x12, G: 0x34, B: 0x56, A: 0x00}, color.NRGBA{R: 0xde, G: 0xad, B: 0xbe, A: 0xff}},
+		{"partial foreground", color.NRGBA{R: 0x12, G: 0x34, B: 0x56, A: 0xff}, color.NRGBA{R: 0xde, G: 0xad, B: 0xbe, A: 0x80}},
+		{"partial both", color.NRGBA{R: 0x12, G: 0x34, B: 0x56, A: 0x40}, color.NRGBA{R: 0xde, G: 0xad, B: 0xbe, A: 0x80}},
+		{"same RGB different alpha", color.NRGBA{R: 0x44, G: 0x55, B: 0x66, A: 0x40}, color.NRGBA{R: 0x44, G: 0x55, B: 0x66, A: 0xc0}},
+		{"same colour", color.NRGBA{R: 0x44, G: 0x55, B: 0x66, A: 0x77}, color.NRGBA{R: 0x44, G: 0x55, B: 0x66, A: 0x77}},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			icon := Icon{
+				GridSize: 3,
+				Filled: []bool{
+					true, false, true,
+					false, true, false,
+					true, false, false,
+				},
+				Background: test.background,
+				Foreground: test.foreground,
+				Format:     FormatPNG,
+			}
+			const size = 17
+
+			got := encodeAndDecodePNG(t, rasterPaletted(icon, size))
+			want := encodeAndDecodePNG(t, rasterNRGBA(icon, size))
+			for y := range size {
+				for x := range size {
+					point := image.Pt(x, y)
+					if gotColour, wantColour := nrgbaAt(got, point), nrgbaAt(want, point); gotColour != wantColour {
+						t.Fatalf("PNG pixel (%d,%d) = %v, want %v", x, y, gotColour, wantColour)
+					}
+				}
+			}
+		})
+	}
+}
+
+func encodeAndDecodePNG(t *testing.T, source image.Image) image.Image {
+	t.Helper()
+	var output bytes.Buffer
+	if err := png.Encode(&output, source); err != nil {
+		t.Fatal(err)
+	}
+	decoded, err := png.Decode(bytes.NewReader(output.Bytes()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return decoded
 }

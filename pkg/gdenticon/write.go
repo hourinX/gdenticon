@@ -45,7 +45,7 @@ func writePNG(w io.Writer, icon Icon, opts WriteOptions) error {
 	if err := validateRaster(icon, opts.Size, FormatPNG); err != nil {
 		return err
 	}
-	return png.Encode(w, raster(icon, opts.Size))
+	return png.Encode(w, rasterPaletted(icon, opts.Size))
 }
 
 // writeJPEG encodes icon as JPEG.
@@ -60,7 +60,7 @@ func writeJPEG(w io.Writer, icon Icon, opts WriteOptions) error {
 	if quality < 1 || quality > 100 {
 		return fmt.Errorf("JPEG quality must be between 1 and 100, got %d", quality)
 	}
-	return jpeg.Encode(w, raster(icon, opts.Size), &jpeg.Options{Quality: quality})
+	return jpeg.Encode(w, rasterRGBA(icon, opts.Size), &jpeg.Options{Quality: quality})
 }
 
 // writeGIF encodes icon as GIF.
@@ -68,7 +68,7 @@ func writeGIF(w io.Writer, icon Icon, opts WriteOptions) error {
 	if err := validateRaster(icon, opts.Size, FormatGIF); err != nil {
 		return err
 	}
-	return gif.Encode(w, raster(icon, opts.Size), nil)
+	return gif.Encode(w, rasterPaletted(icon, opts.Size), nil)
 }
 
 // writeBMP encodes icon as BMP.
@@ -76,7 +76,10 @@ func writeBMP(w io.Writer, icon Icon, opts WriteOptions) error {
 	if err := validateRaster(icon, opts.Size, FormatBMP); err != nil {
 		return err
 	}
-	return bmp.Encode(w, raster(icon, opts.Size))
+	if iconColoursOpaque(icon) {
+		return bmp.Encode(w, rasterPaletted(icon, opts.Size))
+	}
+	return bmp.Encode(w, rasterNRGBA(icon, opts.Size))
 }
 
 // writeTIFF encodes icon as TIFF.
@@ -84,7 +87,16 @@ func writeTIFF(w io.Writer, icon Icon, opts WriteOptions) error {
 	if err := validateRaster(icon, opts.Size, FormatTIFF); err != nil {
 		return err
 	}
-	return tiff.Encode(w, raster(icon, opts.Size), nil)
+	if iconColoursOpaque(icon) {
+		return tiff.Encode(w, rasterPaletted(icon, opts.Size), nil)
+	}
+	return tiff.Encode(w, rasterNRGBA(icon, opts.Size), nil)
+}
+
+func iconColoursOpaque(icon Icon) bool {
+	_, _, _, backgroundAlpha := icon.Background.RGBA()
+	_, _, _, foregroundAlpha := icon.Foreground.RGBA()
+	return backgroundAlpha == 0xffff && foregroundAlpha == 0xffff
 }
 
 // writeSVG encodes icon as SVG.

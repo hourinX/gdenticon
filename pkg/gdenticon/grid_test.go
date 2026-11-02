@@ -49,7 +49,7 @@ func TestGeometry(t *testing.T) {
 	if got := edge(17, 5, 5); got != 17-edge(17, 5, 0) {
 		t.Fatalf("opposite edge = %d", got)
 	}
-	r := cell(17, 5, 2, 3)
+	r := newRasterLayout(17, 5).cell(2, 3)
 	if r.Empty() {
 		t.Fatal("cell rectangle is empty")
 	}
