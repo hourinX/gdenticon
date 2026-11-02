@@ -43,13 +43,6 @@ func (l rasterLayout) walkFilledRects(icon Icon, paint func(image.Rectangle)) {
 	}
 }
 
-// raster paints icon into the general-purpose NRGBA backend used by the
-// existing encoders. Format-specific writers can select a different backend
-// without duplicating the grid geometry.
-func raster(icon Icon, size int) *image.NRGBA {
-	return rasterNRGBA(icon, size)
-}
-
 // rasterNRGBA paints icon into a non-alpha-premultiplied image.
 func rasterNRGBA(icon Icon, size int) *image.NRGBA {
 	m := image.NewNRGBA(image.Rect(0, 0, size, size))
