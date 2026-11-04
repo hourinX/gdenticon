@@ -112,7 +112,7 @@ Type "help" for commands and "exit" to quit.
 gdenticon> generate alice@example.com --format png --size 512
 
 Created:
-  C:\Users\...\Temp\gdenticon\e804324253b682bf.png
+  C:\Users\...\Temp\gdenticon\<32-character-content-hash>.png
 ```
 
 交互会话还会记录本次输出：

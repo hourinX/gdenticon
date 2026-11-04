@@ -121,6 +121,75 @@ func TestRasterBackendsPreserveAlphaModel(t *testing.T) {
 	}
 }
 
+func TestFillFourChannelRespectsSubimageStride(t *testing.T) {
+	target := image.Rect(3, 4, 7, 8)
+
+	rgbaParent := image.NewRGBA(image.Rect(0, 0, 12, 12))
+	rgba := rgbaParent.SubImage(image.Rect(2, 3, 10, 11)).(*image.RGBA)
+	rgbaColour := color.RGBA{R: 0x12, G: 0x34, B: 0x56, A: 0xff}
+	fillRGBA(rgba, target, rgbaColour)
+
+	nrgbaParent := image.NewNRGBA(image.Rect(0, 0, 12, 12))
+	nrgba := nrgbaParent.SubImage(image.Rect(2, 3, 10, 11)).(*image.NRGBA)
+	nrgbaColour := color.NRGBA{R: 0xde, G: 0xad, B: 0xbe, A: 0x80}
+	fillNRGBA(nrgba, target, nrgbaColour)
+
+	for y := range 12 {
+		for x := range 12 {
+			point := image.Pt(x, y)
+			if point.In(target) {
+				if got := rgbaParent.RGBAAt(x, y); got != rgbaColour {
+					t.Fatalf("RGBA pixel (%d,%d) = %v, want %v", x, y, got, rgbaColour)
+				}
+				if got := nrgbaParent.NRGBAAt(x, y); got != nrgbaColour {
+					t.Fatalf("NRGBA pixel (%d,%d) = %v, want %v", x, y, got, nrgbaColour)
+				}
+				continue
+			}
+			if got := rgbaParent.RGBAAt(x, y); got != (color.RGBA{}) {
+				t.Fatalf("RGBA fill changed pixel (%d,%d) outside target: %v", x, y, got)
+			}
+			if got := nrgbaParent.NRGBAAt(x, y); got != (color.NRGBA{}) {
+				t.Fatalf("NRGBA fill changed pixel (%d,%d) outside target: %v", x, y, got)
+			}
+		}
+	}
+}
+
+func TestFillPalettedPathsAndStride(t *testing.T) {
+	parent := image.NewPaletted(image.Rect(0, 0, 16, 12), color.Palette{color.White, color.Black})
+	sub := parent.SubImage(image.Rect(2, 2, 14, 10)).(*image.Paletted)
+	targets := []image.Rectangle{
+		image.Rect(3, 3, 7, 5),
+		image.Rect(3, 6, 13, 9),
+	}
+	for _, target := range targets {
+		fillPaletted(sub, target, 1)
+	}
+
+	for y := range 12 {
+		for x := range 16 {
+			point := image.Pt(x, y)
+			want := uint8(0)
+			for _, target := range targets {
+				if point.In(target) {
+					want = 1
+				}
+			}
+			if got := parent.ColorIndexAt(x, y); got != want {
+				t.Fatalf("palette index at (%d,%d) = %d, want %d", x, y, got, want)
+			}
+		}
+	}
+}
+
+func TestFillHelpersAcceptEmptyRectangles(t *testing.T) {
+	empty := image.Rect(1, 1, 1, 1)
+	fillRGBA(image.NewRGBA(image.Rect(0, 0, 2, 2)), empty, color.RGBA{A: 0xff})
+	fillNRGBA(image.NewNRGBA(image.Rect(0, 0, 2, 2)), empty, color.NRGBA{A: 0xff})
+	fillPaletted(image.NewPaletted(image.Rect(0, 0, 2, 2), color.Palette{color.White}), empty, 0)
+}
+
 func nrgbaAt(m image.Image, point image.Point) color.NRGBA {
 	return color.NRGBAModel.Convert(m.At(point.X, point.Y)).(color.NRGBA)
 }

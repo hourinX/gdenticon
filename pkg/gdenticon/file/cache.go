@@ -6,11 +6,14 @@ package file
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
 )
+
+const cacheNameHexLength = 32 // cache filename setting: 128 bits of the content digest
 
 // CacheEntry describes the result of a content-addressed cache write.
 type CacheEntry struct {
@@ -27,7 +30,11 @@ func PutCache(dir, extension string, perm fs.FileMode, write WriteFunc) (string,
 
 // PutCacheEntry writes content like PutCache and reports whether this call
 // created the returned file instead of resolving an existing cache entry.
+// extension must be empty or a plain suffix such as ".png".
 func PutCacheEntry(dir, extension string, perm fs.FileMode, write WriteFunc) (CacheEntry, error) {
+	if !validExtension(extension) {
+		return CacheEntry{}, fmt.Errorf("invalid cache extension %q", extension)
+	}
 	if err := EnsureDir(dir, 0o755); err != nil {
 		return CacheEntry{}, err
 	}
@@ -57,7 +64,7 @@ func PutCacheEntry(dir, extension string, perm fs.FileMode, write WriteFunc) (Ca
 		return CacheEntry{}, err
 	}
 
-	name := hex.EncodeToString(hash.Sum(nil))[:16]
+	name := hex.EncodeToString(hash.Sum(nil))[:cacheNameHexLength]
 	path := filepath.Join(dir, name+extension)
 	if _, err := os.Stat(path); err == nil {
 		return CacheEntry{Path: path}, nil
@@ -73,6 +80,28 @@ func PutCacheEntry(dir, extension string, perm fs.FileMode, write WriteFunc) (Ca
 	}
 	keep = true
 	return CacheEntry{Path: path, Created: true}, nil
+}
+
+// validExtension reports whether extension is empty or a plain suffix like ".png".
+func validExtension(extension string) bool {
+	if extension == "" {
+		return true
+	}
+	if extension[0] != '.' || len(extension) == 1 || extension[len(extension)-1] == '.' {
+		return false
+	}
+	for i := 1; i < len(extension); i++ {
+		c := extension[i]
+		switch {
+		case c == '.' || c == '-' || c == '_':
+		case c >= '0' && c <= '9':
+		case c >= 'a' && c <= 'z':
+		case c >= 'A' && c <= 'Z':
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 // moveNew installs source without replacing an existing target. Copying is a

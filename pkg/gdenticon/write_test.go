@@ -11,6 +11,7 @@ import (
 	"io"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"golang.org/x/image/bmp"
@@ -477,6 +478,60 @@ func TestPNGPalettedMatchesNRGBA(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestWritePNGPoolMatchesStandardEncoder(t *testing.T) {
+	icon := testIcon(FormatPNG)
+	const size = 64
+
+	var want bytes.Buffer
+	if err := png.Encode(&want, rasterPaletted(icon, size)); err != nil {
+		t.Fatal(err)
+	}
+
+	var got bytes.Buffer
+	if err := Write(&got, icon, WriteOptions{Size: size}); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got.Bytes(), want.Bytes()) {
+		t.Fatal("pooled PNG output differs from the standard encoder")
+	}
+}
+
+func TestWritePNGPoolConcurrent(t *testing.T) {
+	icon := testIcon(FormatPNG)
+	const (
+		size    = 64
+		writers = 32
+	)
+
+	var want bytes.Buffer
+	if err := Write(&want, icon, WriteOptions{Size: size}); err != nil {
+		t.Fatal(err)
+	}
+
+	errs := make(chan error, writers)
+	var wg sync.WaitGroup
+	for range writers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			var got bytes.Buffer
+			if err := Write(&got, icon, WriteOptions{Size: size}); err != nil {
+				errs <- err
+				return
+			}
+			if !bytes.Equal(got.Bytes(), want.Bytes()) {
+				errs <- errors.New("concurrent pooled PNG output differs")
+			}
+		}()
+	}
+	wg.Wait()
+	close(errs)
+
+	for err := range errs {
+		t.Error(err)
 	}
 }
 

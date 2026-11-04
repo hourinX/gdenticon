@@ -1,6 +1,8 @@
 package file
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"io"
 	"os"
@@ -108,6 +110,11 @@ func TestPutCache(t *testing.T) {
 	if filepath.Ext(first) != ".png" {
 		t.Fatalf("cache extension = %q", filepath.Ext(first))
 	}
+	digest := sha256.Sum256([]byte("same content"))
+	wantName := hex.EncodeToString(digest[:])[:32]
+	if name := strings.TrimSuffix(filepath.Base(first), ".png"); name != wantName {
+		t.Fatalf("cache name = %q, want %q", name, wantName)
+	}
 	if _, err := PutCache(dir, ".png", 0o600, func(io.Writer) error { return errors.New("intentional") }); err == nil {
 		t.Fatal("PutCache returned nil for write failure")
 	}
@@ -150,6 +157,36 @@ func TestPutCacheEntryRejectsInvalidTargetPath(t *testing.T) {
 	extension := "." + strings.Repeat("x", 4096)
 	if _, err := PutCacheEntry(dir, extension, 0o600, writeText("content")); err == nil {
 		t.Fatal("PutCacheEntry returned nil for an overlong target path")
+	}
+}
+
+func TestPutCacheEntryRejectsUnsafeExtension(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "cache")
+	for _, extension := range []string{
+		"png",
+		".",
+		"..",
+		"../evil",
+		".png/../../evil",
+		`.png\..\..\evil`,
+		".png:stream",
+	} {
+		if _, err := PutCacheEntry(dir, extension, 0o600, writeText("content")); err == nil {
+			t.Fatalf("PutCacheEntry accepted extension %q", extension)
+		}
+	}
+}
+
+func TestPutCacheEntryTargetStaysInDirectory(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "cache")
+	for _, extension := range []string{"", ".png", ".tar.gz"} {
+		entry, err := PutCacheEntry(dir, extension, 0o600, writeText("content "+extension))
+		if err != nil {
+			t.Fatalf("PutCacheEntry(%q): %v", extension, err)
+		}
+		if filepath.Dir(entry.Path) != dir {
+			t.Fatalf("PutCacheEntry(%q) wrote %q outside %q", extension, entry.Path, dir)
+		}
 	}
 }
 

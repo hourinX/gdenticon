@@ -8,6 +8,8 @@ import (
 	"image/color"
 )
 
+const minPalettedCopyWidth = 8 // indexed fill threshold: shortest row worth copying
+
 // rasterLayout contains the pixel coordinates shared by all raster backends.
 // Computing them once also guarantees that every backend paints identical
 // cell rectangles when the image size is not divisible by the grid size.
@@ -80,37 +82,67 @@ func rasterPaletted(icon Icon, size int) *image.Paletted {
 	})
 
 	newRasterLayout(size, icon.GridSize).walkFilledRects(icon, func(rect image.Rectangle) {
-		for y := rect.Min.Y; y < rect.Max.Y; y++ {
-			row := m.Pix[m.PixOffset(rect.Min.X, y):m.PixOffset(rect.Max.X, y)]
-			for x := range row {
-				row[x] = 1
+		if rect.Dx() < minPalettedCopyWidth || rect.Dy() < 2 {
+			for y := rect.Min.Y; y < rect.Max.Y; y++ {
+				row := m.Pix[m.PixOffset(rect.Min.X, y):m.PixOffset(rect.Max.X, y)]
+				for x := range row {
+					row[x] = 1
+				}
 			}
+			return
 		}
+		fillPaletted(m, rect, 1)
 	})
 	return m
 }
 
-func fillNRGBA(m *image.NRGBA, rect image.Rectangle, c color.NRGBA) {
-	for y := rect.Min.Y; y < rect.Max.Y; y++ {
-		for x := rect.Min.X; x < rect.Max.X; x++ {
-			offset := m.PixOffset(x, y)
-			m.Pix[offset+0] = c.R
-			m.Pix[offset+1] = c.G
-			m.Pix[offset+2] = c.B
-			m.Pix[offset+3] = c.A
-		}
+// fillPaletted paints rect with one palette index by filling its first row and
+// copying it to the remaining rows. Callers handle narrow rectangles directly.
+func fillPaletted(m *image.Paletted, rect image.Rectangle, index uint8) {
+	if rect.Empty() {
+		return
+	}
+	width, height := rect.Dx(), rect.Dy()
+	offset := m.PixOffset(rect.Min.X, rect.Min.Y)
+	first := m.Pix[offset : offset+width]
+	first[0] = index
+	for filled := 1; filled < len(first); {
+		filled += copy(first[filled:], first[:filled])
+	}
+	for row := 1; row < height; row++ {
+		start := offset + row*m.Stride
+		copy(m.Pix[start:start+width], first)
 	}
 }
 
+// fillNRGBA paints rect with a non-alpha-premultiplied colour.
+func fillNRGBA(m *image.NRGBA, rect image.Rectangle, c color.NRGBA) {
+	if rect.Empty() {
+		return
+	}
+	fillFourChannel(m.Pix, m.PixOffset(rect.Min.X, rect.Min.Y), m.Stride, rect.Dx(), rect.Dy(), [4]byte{c.R, c.G, c.B, c.A})
+}
+
+// fillRGBA paints rect with an alpha-premultiplied colour.
 func fillRGBA(m *image.RGBA, rect image.Rectangle, c color.RGBA) {
-	for y := rect.Min.Y; y < rect.Max.Y; y++ {
-		for x := rect.Min.X; x < rect.Max.X; x++ {
-			offset := m.PixOffset(x, y)
-			m.Pix[offset+0] = c.R
-			m.Pix[offset+1] = c.G
-			m.Pix[offset+2] = c.B
-			m.Pix[offset+3] = c.A
-		}
+	if rect.Empty() {
+		return
+	}
+	fillFourChannel(m.Pix, m.PixOffset(rect.Min.X, rect.Min.Y), m.Stride, rect.Dx(), rect.Dy(), [4]byte{c.R, c.G, c.B, c.A})
+}
+
+// fillFourChannel fills the first row by doubling a single pixel, then copies
+// that row while respecting the image stride.
+func fillFourChannel(pix []byte, offset, stride, width, height int, pixel [4]byte) {
+	rowBytes := width * 4
+	first := pix[offset : offset+rowBytes]
+	copy(first, pixel[:])
+	for filled := len(pixel); filled < len(first); {
+		filled += copy(first[filled:], first[:filled])
+	}
+	for row := 1; row < height; row++ {
+		start := offset + row*stride
+		copy(pix[start:start+rowBytes], first)
 	}
 }
 

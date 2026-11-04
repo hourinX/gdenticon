@@ -9,12 +9,33 @@ import (
 	"image/jpeg"
 	"image/png"
 	"io"
+	"sync"
 
 	"golang.org/x/image/bmp"
 	"golang.org/x/image/tiff"
 )
 
 const defaultJPEGQuality = 90 // default JPEG setting: encoder quality
+
+// pngBufferPool adapts sync.Pool to the standard library PNG encoder's pool
+// interface. The pooled values are encoder workspaces, not encoded images.
+type pngBufferPool struct {
+	pool sync.Pool
+}
+
+// Get returns a reusable PNG encoder workspace, or nil when the pool is empty.
+func (p *pngBufferPool) Get() *png.EncoderBuffer {
+	buffer, _ := p.pool.Get().(*png.EncoderBuffer)
+	return buffer
+}
+
+// Put makes a PNG encoder workspace available to a later Encode call.
+func (p *pngBufferPool) Put(buffer *png.EncoderBuffer) {
+	p.pool.Put(buffer)
+}
+
+var pngBuffers pngBufferPool                          // PNG encoder workspaces shared by concurrent writes
+var pngEncoder = png.Encoder{BufferPool: &pngBuffers} // PNG encoder using the shared workspace pool
 
 // Write encodes icon into w using the format selected when it was generated.
 // It does not create or close w.
@@ -45,7 +66,7 @@ func writePNG(w io.Writer, icon Icon, opts WriteOptions) error {
 	if err := validateRaster(icon, opts.Size, FormatPNG); err != nil {
 		return err
 	}
-	return png.Encode(w, rasterPaletted(icon, opts.Size))
+	return pngEncoder.Encode(w, rasterPaletted(icon, opts.Size))
 }
 
 // writeJPEG encodes icon as JPEG.

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/hourinX/gdenticon/v2/pkg/asset"
@@ -39,6 +40,29 @@ func TestGeneratePNGFiles(t *testing.T) {
 		}
 		if err := file.Close(); err != nil {
 			t.Fatalf("Close %s: %v", path, err)
+		}
+	}
+}
+
+func TestGenerateValidatesPatternStyle(t *testing.T) {
+	for _, style := range []PatternStyle{PatternDefault, PatternClassic, PatternBalanced} {
+		if _, err := Generate("alice@example.com", GenerateOptions{
+			GridSize: 5,
+			Style:    style,
+			Format:   FormatPNG,
+		}); err != nil {
+			t.Errorf("Generate style %d: %v", style, err)
+		}
+	}
+
+	for _, style := range []PatternStyle{-1, 99} {
+		_, err := Generate("alice@example.com", GenerateOptions{
+			GridSize: 5,
+			Style:    style,
+			Format:   FormatPNG,
+		})
+		if err == nil || !strings.Contains(err.Error(), "pattern style") {
+			t.Errorf("Generate style %d error is %v, want unsupported pattern style", style, err)
 		}
 	}
 }

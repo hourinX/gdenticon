@@ -11,6 +11,14 @@ func Generate(id string, opts GenerateOptions) (Icon, error) {
 	if err := validateGrid(opts.GridSize); err != nil {
 		return Icon{}, err
 	}
+	style := opts.Style
+	if style == PatternDefault {
+		style = DefaultStyle
+	}
+	if style != PatternClassic && style != PatternBalanced {
+		return Icon{}, fmt.Errorf("unsupported pattern style %d", style)
+	}
+	opts.Style = style
 
 	digestFunc := opts.Digest
 	if digestFunc == nil {
