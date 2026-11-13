@@ -12,12 +12,13 @@ import (
 	"github.com/hourinX/gdenticon/v2/pkg/asset"
 	"github.com/hourinX/gdenticon/v2/pkg/gdenticon"
 	iconfile "github.com/hourinX/gdenticon/v2/pkg/gdenticon/file"
+	"github.com/hourinX/gdenticon/v2/pkg/pixel"
 	"github.com/spf13/cobra"
 )
 
-var styleNames = map[string]gdenticon.PatternStyle{
-	"classic":  gdenticon.PatternClassic,
-	"balanced": gdenticon.PatternBalanced,
+var styleNames = map[string]pixel.PatternStyle{
+	"classic":  pixel.PatternClassic,
+	"balanced": pixel.PatternBalanced,
 } // -style: flag name of each pattern style
 
 type renderFlags struct {
@@ -34,19 +35,19 @@ type renderFlags struct {
 
 func (f *renderFlags) register(cmd *cobra.Command) {
 	flags := cmd.Flags()
-	flags.IntVar(&f.grid, "grid", gdenticon.DefaultGridSize, "side of the logical grid, in cells")
+	flags.IntVar(&f.grid, "grid", pixel.DefaultGridSize, "side of the logical grid, in cells")
 	flags.IntVar(&f.size, "size", gdenticon.DefaultImageSize, "side of the output image")
-	flags.BoolVar(&f.mirror, "mirror", gdenticon.DefaultMirror, "mirror the left half of the grid onto the right")
-	flags.StringVar(&f.style, "style", styleName(gdenticon.DefaultStyle), "pattern style: classic or balanced")
+	flags.BoolVar(&f.mirror, "mirror", pixel.DefaultMirror, "mirror the left half of the grid onto the right")
+	flags.StringVar(&f.style, "style", styleName(pixel.DefaultStyle), "pattern style: classic or balanced")
 	flags.StringVar(&f.hash, "hash", gdenticon.DefaultDigest, "digest function")
 	flags.StringVar(&f.format, "format", string(gdenticon.DefaultFormat), "image format: png, svg, jpeg, gif, bmp, or tiff")
-	flags.StringVar(&f.bg, "bg", gdenticon.HexOf(gdenticon.DefaultBackground), "background colour, as #rrggbb or #rrggbbaa")
+	flags.StringVar(&f.bg, "bg", gdenticon.HexOf(pixel.DefaultBackground), "background colour, as #rrggbb or #rrggbbaa")
 	flags.StringVar(&f.fg, "fg", "", "foreground colour, as #rrggbb or #rrggbbaa; empty derives it from the id")
 	flags.StringVarP(&f.output, "output", "o", "", "output base directory; empty means the system temp directory")
 }
 
 // styleName returns the flag name that selects style.
-func styleName(style gdenticon.PatternStyle) string {
+func styleName(style pixel.PatternStyle) string {
 	for name, s := range styleNames {
 		if s == style {
 			return name
@@ -91,7 +92,7 @@ func execRender(id string, f *renderFlags) (renderResult, error) {
 		return renderResult{}, usageError{fmt.Errorf("-bg: %w", err)}
 	}
 
-	opts := gdenticon.GenerateOptions{
+	opts := pixel.GenerateOptions{
 		GridSize:   f.grid,
 		Mirror:     f.mirror,
 		Style:      style,
@@ -108,7 +109,7 @@ func execRender(id string, f *renderFlags) (renderResult, error) {
 		opts.Foreground = gdenticon.FixedColor(c)
 	}
 
-	icon, err := gdenticon.Generate(id, opts)
+	icon, err := pixel.Generate(id, opts)
 	if err != nil {
 		return renderResult{}, err
 	}
@@ -119,7 +120,7 @@ func execRender(id string, f *renderFlags) (renderResult, error) {
 	}
 	dir := filepath.Join(base, asset.FolderName)
 	entry, err := iconfile.PutCacheEntry(dir, icon.Format.Extension(), 0o644, func(w io.Writer) error {
-		return gdenticon.Write(w, icon, gdenticon.WriteOptions{Size: f.size})
+		return pixel.Write(w, icon, gdenticon.WriteOptions{Size: f.size})
 	})
 	if err != nil {
 		return renderResult{}, err

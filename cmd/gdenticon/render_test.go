@@ -7,14 +7,15 @@ import (
 	"testing"
 
 	"github.com/hourinX/gdenticon/v2/pkg/gdenticon"
+	"github.com/hourinX/gdenticon/v2/pkg/pixel"
 )
 
 func validRenderFlags(output string) renderFlags {
 	return renderFlags{
-		grid:   gdenticon.DefaultGridSize,
+		grid:   pixel.DefaultGridSize,
 		size:   gdenticon.DefaultImageSize,
-		mirror: gdenticon.DefaultMirror,
-		style:  styleName(gdenticon.DefaultStyle),
+		mirror: pixel.DefaultMirror,
+		style:  styleName(pixel.DefaultStyle),
 		hash:   gdenticon.DefaultDigest,
 		format: string(gdenticon.DefaultFormat),
 		bg:     gdenticon.HexOf(gdenticon.DefaultBackground),
@@ -23,10 +24,10 @@ func validRenderFlags(output string) renderFlags {
 }
 
 func TestStyleName(t *testing.T) {
-	if got := styleName(gdenticon.PatternClassic); got != "classic" {
+	if got := styleName(pixel.PatternClassic); got != "classic" {
 		t.Fatalf("styleName(classic) = %q", got)
 	}
-	if got := styleName(gdenticon.PatternStyle(255)); got != "" {
+	if got := styleName(pixel.PatternStyle(255)); got != "" {
 		t.Fatalf("styleName(unknown) = %q", got)
 	}
 }

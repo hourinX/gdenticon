@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 hourinX
 
-package gdenticon
+package pixel
 
 const (
 	maxAttempts         = 32  // balancedGrid: candidates drawn before the least bad is kept

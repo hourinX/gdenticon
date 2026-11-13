@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 hourinX
 
-package gdenticon
+package pixel
 
 // grid draws a size×size field of cells from e. With mirror set, only the left
 // half is drawn and each cell is reflected onto its opposite column; an odd size

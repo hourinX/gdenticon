@@ -1,279 +1,78 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 hourinX
 
-package gdenticon
+package gdenticon_test
 
 import (
 	"io"
 	"runtime"
 	"testing"
+	"time"
+
+	"github.com/hourinX/gdenticon/v2/pkg/gdenticon"
+	"github.com/hourinX/gdenticon/v2/pkg/pixel"
 )
 
-var benchmarkIconSink Icon
+var benchmarkAvatarSink pixel.Icon
 
-var benchmarkPNG64Options = GenerateOptions{
-	GridSize: 7,
+var benchmarkPixelPNG64Options = pixel.GenerateOptions{
+	GridSize: 5,
 	Mirror:   true,
-	Style:    PatternBalanced,
-	Digest:   SHA256,
-	Format:   FormatPNG,
+	Style:    pixel.PatternBalanced,
+	Digest:   gdenticon.SHA256,
+	Format:   gdenticon.FormatPNG,
 }
 
 func BenchmarkPNG64Single(b *testing.B) {
-	b.ReportAllocs()
-	b.ResetTimer()
-
-	for b.Loop() {
-		icon, err := Generate("first@example.com", benchmarkPNG64Options)
-		if err != nil {
-			b.Fatal(err)
-		}
-		if err := Write(io.Discard, icon, WriteOptions{Size: 64}); err != nil {
-			b.Fatal(err)
-		}
-	}
-
-	b.ReportMetric(float64(b.N)/b.Elapsed().Seconds(), "icons/s")
+	benchmarkGenerateAndWrite(b, benchmarkPixelPNG64Options, gdenticon.WriteOptions{Size: 64})
 }
 
 func BenchmarkPNG64Parallel8(b *testing.B) {
-	b.ReportAllocs()
-	b.SetParallelism(1)
-	b.ResetTimer()
-
-	b.RunParallel(func(pb *testing.PB) {
-		for pb.Next() {
-			icon, err := Generate("first@example.com", benchmarkPNG64Options)
-			if err != nil {
-				b.Error(err)
-				return
-			}
-			if err := Write(io.Discard, icon, WriteOptions{Size: 64}); err != nil {
-				b.Error(err)
-				return
-			}
-		}
-	})
-
-	b.ReportMetric(float64(b.N)/b.Elapsed().Seconds(), "icons/s")
+	if runtime.GOMAXPROCS(0) != 8 {
+		b.Skip("run with -cpu=8")
+	}
+	benchmarkGenerateAndWriteParallel(b, benchmarkPixelPNG64Options, gdenticon.WriteOptions{Size: 64})
 }
 
 func BenchmarkGenerate(b *testing.B) {
-	tests := []struct {
-		name string
-		opts GenerateOptions
-	}{
-		{
-			name: "Grid5BalancedMD5",
-			opts: GenerateOptions{
-				GridSize: 5,
-				Mirror:   true,
-				Style:    PatternBalanced,
-				Digest:   MD5,
-				Format:   FormatPNG,
-			},
-		},
-		{
-			name: "Grid7BalancedSHA256",
-			opts: GenerateOptions{
-				GridSize: 7,
-				Mirror:   true,
-				Style:    PatternBalanced,
-				Digest:   SHA256,
-				Format:   FormatPNG,
-			},
-		},
-		{
-			name: "Grid7ClassicSHA256",
-			opts: GenerateOptions{
-				GridSize: 7,
-				Mirror:   true,
-				Style:    PatternClassic,
-				Digest:   SHA256,
-				Format:   FormatPNG,
-			},
-		},
-		{
-			name: "Grid11BalancedSHA256",
-			opts: GenerateOptions{
-				GridSize: 11,
-				Mirror:   true,
-				Style:    PatternBalanced,
-				Digest:   SHA256,
-				Format:   FormatPNG,
-			},
-		},
-	}
-
-	for _, test := range tests {
-		b.Run(test.name, func(b *testing.B) {
-			b.ReportAllocs()
-
-			for b.Loop() {
-				icon, err := Generate("first@example.com", test.opts)
-				if err != nil {
-					b.Fatal(err)
-				}
-				benchmarkIconSink = icon
-			}
-		})
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		avatar, err := pixel.Generate("first@example.com", benchmarkPixelPNG64Options)
+		if err != nil {
+			b.Fatal(err)
+		}
+		benchmarkAvatarSink = avatar
 	}
 }
 
 func BenchmarkWrite(b *testing.B) {
-	formats := []Format{
-		FormatPNG,
-		FormatSVG,
-		FormatJPEG,
-		FormatGIF,
-		FormatBMP,
-		FormatTIFF,
-	}
-
-	sizes := []int{64, 128, 256, 512, 1024}
-
-	for _, format := range formats {
-		b.Run(string(format), func(b *testing.B) {
-			icon, err := Generate("first@example.com", GenerateOptions{
-				GridSize: 7,
-				Mirror:   true,
-				Style:    PatternBalanced,
-				Digest:   SHA256,
-				Format:   format,
-			})
-			if err != nil {
-				b.Fatal(err)
-			}
-
-			for _, size := range sizes {
-				b.Run(sizeName(size), func(b *testing.B) {
-					b.ReportAllocs()
-
-					opts := WriteOptions{
-						Size:        size,
-						JPEGQuality: 90,
-					}
-
-					for b.Loop() {
-						if err := Write(io.Discard, icon, opts); err != nil {
-							b.Fatal(err)
-						}
-					}
-				})
-			}
-		})
-	}
-}
-
-func BenchmarkRaster(b *testing.B) {
-	icon, err := Generate("first@example.com", GenerateOptions{
-		GridSize: 7,
-		Mirror:   true,
-		Style:    PatternBalanced,
-		Digest:   SHA256,
-		Format:   FormatPNG,
-	})
+	avatar, err := pixel.Generate("first@example.com", benchmarkPixelPNG64Options)
 	if err != nil {
 		b.Fatal(err)
 	}
 
-	for _, size := range []int{64, 256, 1024} {
-		b.Run("Paletted"+sizeName(size), func(b *testing.B) {
-			b.ReportAllocs()
-			for b.Loop() {
-				runtime.KeepAlive(rasterPaletted(icon, size))
-			}
-		})
-		b.Run("RGBA"+sizeName(size), func(b *testing.B) {
-			b.ReportAllocs()
-			for b.Loop() {
-				runtime.KeepAlive(rasterRGBA(icon, size))
-			}
-		})
-		b.Run("NRGBA"+sizeName(size), func(b *testing.B) {
-			b.ReportAllocs()
-			for b.Loop() {
-				runtime.KeepAlive(rasterNRGBA(icon, size))
-			}
-		})
-	}
-
-	grid64Icon, err := Generate("first@example.com", GenerateOptions{
-		GridSize: 64,
-		Mirror:   true,
-		Style:    PatternClassic,
-		Digest:   SHA256,
-		Format:   FormatPNG,
-	})
-	if err != nil {
-		b.Fatal(err)
-	}
-	b.Run("Paletted64Grid64", func(b *testing.B) {
-		b.ReportAllocs()
-		for b.Loop() {
-			runtime.KeepAlive(rasterPaletted(grid64Icon, 64))
-		}
-	})
-}
-
-func BenchmarkWriteGrid64(b *testing.B) {
-	icon, err := Generate("first@example.com", GenerateOptions{
-		GridSize: 64,
-		Mirror:   true,
-		Style:    PatternClassic,
-		Digest:   SHA256,
-		Format:   FormatPNG,
-	})
-	if err != nil {
-		b.Fatal(err)
-	}
-
-	for _, format := range []Format{FormatPNG, FormatGIF, FormatBMP, FormatTIFF} {
-		b.Run(string(format), func(b *testing.B) {
-			b.ReportAllocs()
-			formatted := icon
-			formatted.Format = format
-			for b.Loop() {
-				if err := Write(io.Discard, formatted, WriteOptions{Size: 64}); err != nil {
-					b.Fatal(err)
-				}
-			}
-		})
-	}
-}
-
-func BenchmarkGenerateAndWrite(b *testing.B) {
 	tests := []struct {
 		name   string
-		format Format
+		format gdenticon.Format
 		size   int
 	}{
-		{name: "PNG256", format: FormatPNG, size: 256},
-		{name: "PNG512", format: FormatPNG, size: 512},
-		{name: "SVG256", format: FormatSVG, size: 256},
-		{name: "JPEG256", format: FormatJPEG, size: 256},
+		{name: "Pixel/PNG64", format: gdenticon.FormatPNG, size: 64},
+		{name: "Pixel/PNG256", format: gdenticon.FormatPNG, size: 256},
+		{name: "Pixel/SVG256", format: gdenticon.FormatSVG, size: 256},
+		{name: "Pixel/JPEG256", format: gdenticon.FormatJPEG, size: 256},
+		{name: "Pixel/GIF256", format: gdenticon.FormatGIF, size: 256},
+		{name: "Pixel/BMP256", format: gdenticon.FormatBMP, size: 256},
+		{name: "Pixel/TIFF256", format: gdenticon.FormatTIFF, size: 256},
 	}
 
 	for _, test := range tests {
 		b.Run(test.name, func(b *testing.B) {
+			avatar.Format = test.format
 			b.ReportAllocs()
-
-			for b.Loop() {
-				icon, err := Generate("first@example.com", GenerateOptions{
-					GridSize: 7,
-					Mirror:   true,
-					Style:    PatternBalanced,
-					Digest:   SHA256,
-					Format:   test.format,
-				})
-				if err != nil {
-					b.Fatal(err)
-				}
-
-				if err := Write(io.Discard, icon, WriteOptions{
-					Size:        test.size,
-					JPEGQuality: 90,
-				}); err != nil {
+			b.ResetTimer()
+			for range b.N {
+				if err := pixel.Write(io.Discard, avatar, gdenticon.WriteOptions{Size: test.size}); err != nil {
 					b.Fatal(err)
 				}
 			}
@@ -281,51 +80,43 @@ func BenchmarkGenerateAndWrite(b *testing.B) {
 	}
 }
 
-func BenchmarkGenerateAndWriteParallel(b *testing.B) {
-	opts := GenerateOptions{
-		GridSize: 7,
-		Mirror:   true,
-		Style:    PatternBalanced,
-		Digest:   SHA256,
-		Format:   FormatPNG,
+func benchmarkGenerateAndWrite(b *testing.B, generate pixel.GenerateOptions, write gdenticon.WriteOptions) {
+	b.Helper()
+	b.ReportAllocs()
+	started := time.Now()
+	b.ResetTimer()
+	for range b.N {
+		avatar, err := pixel.Generate("first@example.com", generate)
+		if err != nil {
+			b.Fatal(err)
+		}
+		if err := pixel.Write(io.Discard, avatar, write); err != nil {
+			b.Fatal(err)
+		}
 	}
+	b.StopTimer()
+	b.ReportMetric(float64(b.N)/time.Since(started).Seconds(), "icons/s")
+}
 
+func benchmarkGenerateAndWriteParallel(b *testing.B, generate pixel.GenerateOptions, write gdenticon.WriteOptions) {
+	b.Helper()
 	b.ReportAllocs()
 	b.SetParallelism(1)
-
+	started := time.Now()
+	b.ResetTimer()
 	b.RunParallel(func(pb *testing.PB) {
 		for pb.Next() {
-			icon, err := Generate("first@example.com", opts)
+			avatar, err := pixel.Generate("first@example.com", generate)
 			if err != nil {
 				b.Error(err)
 				return
 			}
-
-			if err := Write(io.Discard, icon, WriteOptions{
-				Size: 256,
-			}); err != nil {
+			if err := pixel.Write(io.Discard, avatar, write); err != nil {
 				b.Error(err)
 				return
 			}
-
-			runtime.KeepAlive(icon)
 		}
 	})
-}
-
-func sizeName(size int) string {
-	switch size {
-	case 64:
-		return "64"
-	case 128:
-		return "128"
-	case 256:
-		return "256"
-	case 512:
-		return "512"
-	case 1024:
-		return "1024"
-	default:
-		return "other"
-	}
+	b.StopTimer()
+	b.ReportMetric(float64(b.N)/time.Since(started).Seconds(), "icons/s")
 }

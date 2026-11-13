@@ -1,4 +1,4 @@
-package gdenticon
+package pixel
 
 import "testing"
 
