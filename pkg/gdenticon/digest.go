@@ -9,46 +9,45 @@ import (
 	"crypto/sha256"
 	"crypto/sha3"
 	"crypto/sha512"
-	"hash"
 )
 
 const DefaultDigest = "md5" // digest used when a caller names none
 
 // MD5 returns the MD5 digest of id.
-func MD5(id string) []byte { return sum(md5.New(), id) }
+func MD5(id string) []byte { sum := md5.Sum([]byte(id)); return sum[:] }
 
 // SHA1 returns the SHA-1 digest of id.
-func SHA1(id string) []byte { return sum(sha1.New(), id) }
+func SHA1(id string) []byte { sum := sha1.Sum([]byte(id)); return sum[:] }
 
 // SHA224 returns the SHA-224 digest of id.
-func SHA224(id string) []byte { return sum(sha256.New224(), id) }
+func SHA224(id string) []byte { sum := sha256.Sum224([]byte(id)); return sum[:] }
 
 // SHA256 returns the SHA-256 digest of id.
-func SHA256(id string) []byte { return sum(sha256.New(), id) }
+func SHA256(id string) []byte { sum := sha256.Sum256([]byte(id)); return sum[:] }
 
 // SHA384 returns the SHA-384 digest of id.
-func SHA384(id string) []byte { return sum(sha512.New384(), id) }
+func SHA384(id string) []byte { sum := sha512.Sum384([]byte(id)); return sum[:] }
 
 // SHA512 returns the SHA-512 digest of id.
-func SHA512(id string) []byte { return sum(sha512.New(), id) }
+func SHA512(id string) []byte { sum := sha512.Sum512([]byte(id)); return sum[:] }
 
 // SHA512_224 returns the SHA-512/224 digest of id.
-func SHA512_224(id string) []byte { return sum(sha512.New512_224(), id) }
+func SHA512_224(id string) []byte { sum := sha512.Sum512_224([]byte(id)); return sum[:] }
 
 // SHA512_256 returns the SHA-512/256 digest of id.
-func SHA512_256(id string) []byte { return sum(sha512.New512_256(), id) }
+func SHA512_256(id string) []byte { sum := sha512.Sum512_256([]byte(id)); return sum[:] }
 
 // SHA3_224 returns the SHA3-224 digest of id.
-func SHA3_224(id string) []byte { return sum(sha3.New224(), id) }
+func SHA3_224(id string) []byte { sum := sha3.Sum224([]byte(id)); return sum[:] }
 
 // SHA3_256 returns the SHA3-256 digest of id.
-func SHA3_256(id string) []byte { return sum(sha3.New256(), id) }
+func SHA3_256(id string) []byte { sum := sha3.Sum256([]byte(id)); return sum[:] }
 
 // SHA3_384 returns the SHA3-384 digest of id.
-func SHA3_384(id string) []byte { return sum(sha3.New384(), id) }
+func SHA3_384(id string) []byte { sum := sha3.Sum384([]byte(id)); return sum[:] }
 
 // SHA3_512 returns the SHA3-512 digest of id.
-func SHA3_512(id string) []byte { return sum(sha3.New512(), id) }
+func SHA3_512(id string) []byte { sum := sha3.Sum512([]byte(id)); return sum[:] }
 
 var digests = map[string]DigestFunc{
 	DefaultDigest: MD5,
@@ -69,10 +68,4 @@ var digests = map[string]DigestFunc{
 func Digest(name string) (DigestFunc, bool) {
 	fn, ok := digests[name]
 	return fn, ok
-}
-
-// sum writes id into h and returns the digest it holds afterwards.
-func sum(h hash.Hash, id string) []byte {
-	h.Write([]byte(id))
-	return h.Sum(nil)
 }

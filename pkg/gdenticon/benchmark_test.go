@@ -103,6 +103,36 @@ func BenchmarkGenerate(b *testing.B) {
 				Format:   FormatPNG,
 			},
 		},
+		{
+			name: "Grid32BalancedSHA256",
+			opts: GenerateOptions{
+				GridSize: 32,
+				Mirror:   true,
+				Style:    PatternBalanced,
+				Digest:   SHA256,
+				Format:   FormatPNG,
+			},
+		},
+		{
+			name: "Grid64BalancedSHA256",
+			opts: GenerateOptions{
+				GridSize: 64,
+				Mirror:   true,
+				Style:    PatternBalanced,
+				Digest:   SHA256,
+				Format:   FormatPNG,
+			},
+		},
+		{
+			name: "Grid64ClassicSHA256",
+			opts: GenerateOptions{
+				GridSize: 64,
+				Mirror:   true,
+				Style:    PatternClassic,
+				Digest:   SHA256,
+				Format:   FormatPNG,
+			},
+		},
 	}
 
 	for _, test := range tests {

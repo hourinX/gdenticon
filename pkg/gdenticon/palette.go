@@ -4,8 +4,8 @@
 package gdenticon
 
 import (
-	"crypto/sha256"
 	"encoding/binary"
+	"hash"
 	"image/color"
 	"math"
 )
@@ -32,18 +32,18 @@ func HueColor(digest []byte) color.Color {
 // luminanceColor finds the quantised colour nearest want while keeping contrast
 // inside the accepted band.
 func luminanceColor(hue, saturation, want float64) color.Color {
-	lightness := lightnessAt(hue, saturation, want, true)
+	background := luminance(DefaultBackground)
+	lightness := lightnessAt(hue, saturation, want, background, true)
 
-	if contrastOf(colourLuminance(hue, saturation, lightness), luminance(DefaultBackground)) > maxContrast {
-		lightness = lightnessAt(hue, saturation, maxContrast, false)
+	if contrastOf(colourLuminance(hue, saturation, lightness), background) > maxContrast {
+		lightness = lightnessAt(hue, saturation, maxContrast, background, false)
 	}
 	return hsl(hue, saturation, lightness)
 }
 
 // lightnessAt returns the lightness at which the contrast of a ray crosses
 // target: the lightest one still above it, or the darkest one no longer above it.
-func lightnessAt(hue, saturation, target float64, above bool) float64 {
-	background := luminance(DefaultBackground)
+func lightnessAt(hue, saturation, target, background float64, above bool) float64 {
 	lo, hi := 0.0, 1.0 // the contrast at lo is above target, the one at hi is not
 
 	for range 12 {
@@ -98,12 +98,24 @@ var linearTable = func() (table [256]float64) {
 	return
 }()
 
+// tagSlices holds one immutable one-byte slice per tag, so domain separation
+// never allocates just to append the tag.
+var tagSlices = func() (table [256][]byte) {
+	for i := range table {
+		table[i] = []byte{byte(i)}
+	}
+	return
+}()
+
 // derive domain-separates a digest for one purpose.
 func derive(seed []byte, tag byte) []byte {
-	h := sha256.New()
+	h := sha256Pool.Get().(hash.Hash)
+	h.Reset()
 	h.Write(seed)
-	h.Write([]byte{tag})
-	return h.Sum(nil)
+	h.Write(tagSlices[tag])
+	sum := h.Sum(nil)
+	sha256Pool.Put(h)
+	return sum
 }
 
 // hsl returns the opaque sRGB colour for a hue, saturation and lightness, each
@@ -117,9 +129,18 @@ func hsl(hue, saturation, lightness float64) color.Color {
 // lightness, each in [0,1].
 func hslChannels(hue, saturation, lightness float64) (r, g, b uint8) {
 	chroma := saturation * math.Min(lightness, 1-lightness)
-	channel := func(n float64) uint8 {
-		k := math.Mod(n+hue*12, 12)
-		return uint8(math.Round(255 * (lightness - chroma*math.Max(-1, math.Min(math.Min(k-3, 9-k), 1)))))
+	return hslChannel(0, hue, chroma, lightness),
+		hslChannel(8, hue, chroma, lightness),
+		hslChannel(4, hue, chroma, lightness)
+}
+
+// hslChannel returns one 8-bit channel of the HSL conversion. The hue term is
+// reduced with a single subtraction because n+hue*12 is below 24 for every
+// channel offset n this package uses.
+func hslChannel(n, hue, chroma, lightness float64) uint8 {
+	k := n + hue*12
+	if k >= 12 {
+		k -= 12
 	}
-	return channel(0), channel(8), channel(4)
+	return uint8(math.Round(255 * (lightness - chroma*math.Max(-1, math.Min(math.Min(k-3, 9-k), 1)))))
 }

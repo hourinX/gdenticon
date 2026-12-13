@@ -13,11 +13,11 @@ func TestGridMirrorsAndExtendsEntropy(t *testing.T) {
 	}
 
 	e := newEntropy([]byte{0x80})
-	if !e.Bool() {
+	if e.Bits(1) == 0 {
 		t.Fatal("first entropy bit should be true")
 	}
 	for range 20 {
-		_ = e.Bool()
+		_ = e.Bits(1)
 	}
 }
 

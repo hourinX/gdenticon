@@ -7,22 +7,29 @@ package gdenticon
 // half is drawn and each cell is reflected onto its opposite column; an odd size
 // therefore spends bits on the centre column once, not twice.
 func grid(e *entropy, size int, mirror bool) []bool {
+	cells := make([]bool, size*size)
+	fillGrid(cells, e, size, mirror)
+	return cells
+}
+
+// fillGrid draws a size×size field into cells, which must have room for size*size
+// cells. Every cell is overwritten, so cells may be a buffer reused across
+// candidates as well as a freshly allocated one.
+func fillGrid(cells []bool, e *entropy, size int, mirror bool) {
 	cols := size
 	if mirror {
 		cols = (size + 1) / 2
 	}
 
-	cells := make([]bool, size*size)
 	for row := range size {
+		base := row * size
+		bits := e.Bits(uint8(cols))
 		for col := range cols {
-			if !e.Bool() {
-				continue
-			}
-			cells[row*size+col] = true
+			filled := bits>>(uint(cols-1-col))&1 != 0
+			cells[base+col] = filled
 			if mirror {
-				cells[row*size+size-1-col] = true
+				cells[base+size-1-col] = filled
 			}
 		}
 	}
-	return cells
 }

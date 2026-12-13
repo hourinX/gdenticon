@@ -32,10 +32,22 @@
 - 支持 **PNG、SVG、JPEG、GIF、BMP 和 TIFF**。
 - 在 Go 代码、自动化脚本或交互式 CLI 中复用同一套生成引擎。
 - 可写入文件、HTTP 响应、内存、对象存储或任意 `io.Writer`。
+- 通过池化工作区和直接按行打包，让编码在并发场景下保持高速。
 
 ## 架构
 
 ![gdenticon 算法与架构流水线](assets/docs/gdenticon-architecture.svg)
+
+## 性能
+
+生成与编码在同一组基准中测量，可在本地运行：
+
+```sh
+go test ./pkg/gdenticon -bench . -benchmem
+```
+
+参考数据：v2.4.0 在 Intel Core i5-14600KF 上，单线程生成 64×64 PNG 头像约
+74,000 个/秒，多线程并行时超过 700,000 个/秒。实际结果取决于硬件和工作负载。
 
 ## 安装
 

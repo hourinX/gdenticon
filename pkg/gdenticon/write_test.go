@@ -3,6 +3,7 @@ package gdenticon
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"image"
 	"image/color"
 	"image/gif"
@@ -482,20 +483,119 @@ func TestPNGPalettedMatchesNRGBA(t *testing.T) {
 }
 
 func TestWritePNGPoolMatchesStandardEncoder(t *testing.T) {
-	icon := testIcon(FormatPNG)
-	const size = 64
+	opaque := color.RGBA{R: 0xff, G: 0xff, B: 0xff, A: 0xff}
+	ink := color.RGBA{R: 0x20, G: 0x40, B: 0x80, A: 0xff}
 
-	var want bytes.Buffer
-	if err := png.Encode(&want, rasterPaletted(icon, size)); err != nil {
-		t.Fatal(err)
+	tests := []struct {
+		name       string
+		gridSize   int
+		size       int
+		background color.Color
+		foreground color.Color
+	}{
+		{"single cell", 1, 1, opaque, ink},
+		{"two cells", 2, 64, opaque, ink},
+		{"odd size", 3, 17, opaque, ink},
+		{"wide cells", 5, 63, opaque, ink},
+		{"uneven cells", 7, 100, opaque, ink},
+		{"power of two", 16, 64, opaque, ink},
+		{"full grid", 64, 64, opaque, ink},
+		{"partial background", 5, 33, color.NRGBA{R: 0x12, G: 0x34, B: 0x56, A: 0x40}, color.NRGBA{R: 0xde, G: 0xad, B: 0xbe, A: 0x80}},
+		{"transparent background", 5, 33, color.NRGBA{R: 0x12, G: 0x34, B: 0x56, A: 0x00}, ink},
+		{"transparent foreground", 5, 33, opaque, color.NRGBA{R: 0xde, G: 0xad, B: 0xbe, A: 0x80}},
 	}
 
-	var got bytes.Buffer
-	if err := Write(&got, icon, WriteOptions{Size: size}); err != nil {
-		t.Fatal(err)
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			icon := gridTestIcon(test.gridSize, test.background, test.foreground)
+
+			var want bytes.Buffer
+			if err := png.Encode(&want, rasterPaletted(icon, test.size)); err != nil {
+				t.Fatal(err)
+			}
+
+			var got bytes.Buffer
+			if err := Write(&got, icon, WriteOptions{Size: test.size}); err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal(got.Bytes(), want.Bytes()) {
+				t.Fatalf("PNG output differs from the standard encoder (grid %d, size %d)", test.gridSize, test.size)
+			}
+		})
 	}
-	if !bytes.Equal(got.Bytes(), want.Bytes()) {
-		t.Fatal("pooled PNG output differs from the standard encoder")
+}
+
+func TestWriteSVGMatchesReference(t *testing.T) {
+	opaque := color.RGBA{R: 0xff, G: 0xff, B: 0xff, A: 0xff}
+	ink := color.RGBA{R: 0x20, G: 0x40, B: 0x80, A: 0xff}
+
+	tests := []struct {
+		name       string
+		gridSize   int
+		size       int
+		background color.Color
+		foreground color.Color
+	}{
+		{"single cell", 1, 1, opaque, ink},
+		{"two cells", 2, 64, opaque, ink},
+		{"odd size", 3, 17, opaque, ink},
+		{"wide cells", 5, 33, opaque, ink},
+		{"uneven cells", 7, 100, opaque, ink},
+		{"full grid", 64, 64, opaque, ink},
+		{"partial background", 5, 33, color.NRGBA{R: 0x12, G: 0x34, B: 0x56, A: 0x40}, color.NRGBA{R: 0xde, G: 0xad, B: 0xbe, A: 0x80}},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			icon := gridTestIcon(test.gridSize, test.background, test.foreground)
+			icon.Format = FormatSVG
+
+			var got bytes.Buffer
+			if err := Write(&got, icon, WriteOptions{Size: test.size}); err != nil {
+				t.Fatal(err)
+			}
+			if want := referenceSVG(icon, test.size); !bytes.Equal(got.Bytes(), want) {
+				t.Fatalf("SVG output differs from the reference formatter (grid %d, size %d)", test.gridSize, test.size)
+			}
+		})
+	}
+}
+
+// referenceSVG formats an icon with the straightforward per-cell writes the
+// fast path replaces.
+func referenceSVG(icon Icon, size int) []byte {
+	var b bytes.Buffer
+	fmt.Fprintf(&b, `<svg xmlns="http://www.w3.org/2000/svg" width="%d" height="%d" viewBox="0 0 %d %d">`,
+		size, size, size, size)
+	fmt.Fprintf(&b, `<rect width="100%%" height="100%%" fill="%s"/>`, HexOf(icon.Background))
+	foreground := HexOf(icon.Foreground)
+	for row := range icon.GridSize {
+		for col := range icon.GridSize {
+			if !icon.Filled[row*icon.GridSize+col] {
+				continue
+			}
+			x1, x2 := edge(size, icon.GridSize, col), edge(size, icon.GridSize, col+1)
+			y1, y2 := edge(size, icon.GridSize, row), edge(size, icon.GridSize, row+1)
+			fmt.Fprintf(&b, `<rect x="%d" y="%d" width="%d" height="%d" fill="%s"/>`,
+				x1, y1, x2-x1, y2-y1, foreground)
+		}
+	}
+	b.WriteString("</svg>\n")
+	return b.Bytes()
+}
+
+// gridTestIcon builds a deterministic pattern on a square grid.
+func gridTestIcon(gridSize int, background, foreground color.Color) Icon {
+	filled := make([]bool, gridSize*gridSize)
+	for i := range filled {
+		filled[i] = i%3 != 1
+	}
+	return Icon{
+		GridSize:   gridSize,
+		Filled:     filled,
+		Background: background,
+		Foreground: foreground,
+		Format:     FormatPNG,
 	}
 }
 

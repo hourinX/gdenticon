@@ -32,11 +32,26 @@ func ParseColor(s string) (color.Color, error) {
 
 // HexOf returns c as "#rrggbb", or as "#rrggbbaa" when it is not opaque.
 func HexOf(c color.Color) string {
+	var buf [9]byte
+	return string(appendHexColor(buf[:0], c))
+}
+
+// hexDigits spells the lower-case hexadecimal alphabet used by HexOf.
+const hexDigits = "0123456789abcdef"
+
+// appendHexColor appends "#rrggbb" or "#rrggbbaa" to dst.
+func appendHexColor(dst []byte, c color.Color) []byte {
 	n := color.NRGBAModel.Convert(c).(color.NRGBA)
-	if n.A == 0xff {
-		return fmt.Sprintf("#%02x%02x%02x", n.R, n.G, n.B)
+	dst = append(dst,
+		'#',
+		hexDigits[n.R>>4], hexDigits[n.R&0xf],
+		hexDigits[n.G>>4], hexDigits[n.G&0xf],
+		hexDigits[n.B>>4], hexDigits[n.B&0xf],
+	)
+	if n.A != 0xff {
+		dst = append(dst, hexDigits[n.A>>4], hexDigits[n.A&0xf])
 	}
-	return fmt.Sprintf("#%02x%02x%02x%02x", n.R, n.G, n.B, n.A)
+	return dst
 }
 
 // FixedColor returns a ColorFunc that ignores the hash and always returns c.

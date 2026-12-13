@@ -32,10 +32,23 @@
 - Export as **PNG, SVG, JPEG, GIF, BMP, or TIFF**.
 - Use the same engine from Go code, scripts, or the interactive CLI.
 - Write to files, HTTP responses, memory, object storage, or any `io.Writer`.
+- Keep encoding fast with pooled workspaces and direct row packing.
 
 ## Architecture
 
 ![gdenticon algorithm and architecture pipeline](assets/docs/gdenticon-architecture.svg)
+
+## Performance
+
+Generation and encoding are benchmarked together. Run the benchmarks with:
+
+```sh
+go test ./pkg/gdenticon -bench . -benchmem
+```
+
+For reference, v2.4.0 on an Intel Core i5-14600KF produces 64×64 PNG
+avatars at roughly 74,000 icons/s on a single thread and over 700,000 icons/s
+with parallel workers. Results vary by hardware and workload.
 
 ## Installation
 

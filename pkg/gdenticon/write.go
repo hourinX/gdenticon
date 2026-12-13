@@ -7,8 +7,8 @@ import (
 	"fmt"
 	"image/gif"
 	"image/jpeg"
-	"image/png"
 	"io"
+	"strconv"
 	"sync"
 
 	"golang.org/x/image/bmp"
@@ -16,26 +16,6 @@ import (
 )
 
 const defaultJPEGQuality = 90 // default JPEG setting: encoder quality
-
-// pngBufferPool adapts sync.Pool to the standard library PNG encoder's pool
-// interface. The pooled values are encoder workspaces, not encoded images.
-type pngBufferPool struct {
-	pool sync.Pool
-}
-
-// Get returns a reusable PNG encoder workspace, or nil when the pool is empty.
-func (p *pngBufferPool) Get() *png.EncoderBuffer {
-	buffer, _ := p.pool.Get().(*png.EncoderBuffer)
-	return buffer
-}
-
-// Put makes a PNG encoder workspace available to a later Encode call.
-func (p *pngBufferPool) Put(buffer *png.EncoderBuffer) {
-	p.pool.Put(buffer)
-}
-
-var pngBuffers pngBufferPool                          // PNG encoder workspaces shared by concurrent writes
-var pngEncoder = png.Encoder{BufferPool: &pngBuffers} // PNG encoder using the shared workspace pool
 
 // Write encodes icon into w using the format selected when it was generated.
 // It does not create or close w.
@@ -59,14 +39,6 @@ func Write(w io.Writer, icon Icon, opts WriteOptions) error {
 	default:
 		return fmt.Errorf("unsupported image format %q", icon.Format)
 	}
-}
-
-// writePNG encodes icon as PNG.
-func writePNG(w io.Writer, icon Icon, opts WriteOptions) error {
-	if err := validateRaster(icon, opts.Size, FormatPNG); err != nil {
-		return err
-	}
-	return pngEncoder.Encode(w, rasterPaletted(icon, opts.Size))
 }
 
 // writeJPEG encodes icon as JPEG.
@@ -120,35 +92,68 @@ func iconColoursOpaque(icon Icon) bool {
 	return backgroundAlpha == 0xffff && foregroundAlpha == 0xffff
 }
 
-// writeSVG encodes icon as SVG.
+// svgBuffers pools the output buffer used by writeSVG. Buffers that grew past
+// the retained size limit are dropped so one large icon does not pin memory.
+var svgBuffers = sync.Pool{New: func() any { b := make([]byte, 0, 1024); return &b }}
+
+const svgBufferRetain = 1 << 16
+
+// writeSVG encodes icon as SVG. The output is assembled in one buffer so each
+// cell costs appends rather than a formatted write.
 func writeSVG(w io.Writer, icon Icon, opts WriteOptions) error {
 	if err := validateSVG(icon, opts.Size); err != nil {
 		return err
 	}
+	size := opts.Size
+	gridSize := icon.GridSize
 
-	if _, err := fmt.Fprintf(w,
-		`<svg xmlns="http://www.w3.org/2000/svg" width="%d" height="%d" viewBox="0 0 %d %d">`,
-		opts.Size, opts.Size, opts.Size, opts.Size,
-	); err != nil {
-		return err
-	}
-	if _, err := fmt.Fprintf(w, `<rect width="100%%" height="100%%" fill="%s"/>`, HexOf(icon.Background)); err != nil {
-		return err
+	var edges [MaxGridSize + 1]int
+	for i := 0; i <= gridSize; i++ {
+		edges[i] = edge(size, gridSize, i)
 	}
 
-	foreground := HexOf(icon.Foreground)
-	for row := range icon.GridSize {
-		for col := range icon.GridSize {
-			if !icon.Filled[row*icon.GridSize+col] {
+	var foreground [9]byte
+	fill := appendHexColor(foreground[:0], icon.Foreground)
+
+	pooled := svgBuffers.Get().(*[]byte)
+	buf := (*pooled)[:0]
+	buf = append(buf, `<svg xmlns="http://www.w3.org/2000/svg" width="`...)
+	buf = strconv.AppendInt(buf, int64(size), 10)
+	buf = append(buf, `" height="`...)
+	buf = strconv.AppendInt(buf, int64(size), 10)
+	buf = append(buf, `" viewBox="0 0 `...)
+	buf = strconv.AppendInt(buf, int64(size), 10)
+	buf = append(buf, ' ')
+	buf = strconv.AppendInt(buf, int64(size), 10)
+	buf = append(buf, `">`...)
+	buf = append(buf, `<rect width="100%" height="100%" fill="`...)
+	buf = appendHexColor(buf, icon.Background)
+	buf = append(buf, `"/>`...)
+
+	for row := range gridSize {
+		for col := range gridSize {
+			if !icon.Filled[row*gridSize+col] {
 				continue
 			}
-			x1, x2 := edge(opts.Size, icon.GridSize, col), edge(opts.Size, icon.GridSize, col+1)
-			y1, y2 := edge(opts.Size, icon.GridSize, row), edge(opts.Size, icon.GridSize, row+1)
-			if _, err := fmt.Fprintf(w, `<rect x="%d" y="%d" width="%d" height="%d" fill="%s"/>`, x1, y1, x2-x1, y2-y1, foreground); err != nil {
-				return err
-			}
+			buf = append(buf, `<rect x="`...)
+			buf = strconv.AppendInt(buf, int64(edges[col]), 10)
+			buf = append(buf, `" y="`...)
+			buf = strconv.AppendInt(buf, int64(edges[row]), 10)
+			buf = append(buf, `" width="`...)
+			buf = strconv.AppendInt(buf, int64(edges[col+1]-edges[col]), 10)
+			buf = append(buf, `" height="`...)
+			buf = strconv.AppendInt(buf, int64(edges[row+1]-edges[row]), 10)
+			buf = append(buf, `" fill="`...)
+			buf = append(buf, fill...)
+			buf = append(buf, `"/>`...)
 		}
 	}
-	_, err := io.WriteString(w, "</svg>\n")
+	buf = append(buf, "</svg>\n"...)
+
+	_, err := w.Write(buf)
+	if cap(buf) <= svgBufferRetain {
+		*pooled = buf[:0]
+		svgBuffers.Put(pooled)
+	}
 	return err
 }
